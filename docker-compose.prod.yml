@@ -1,0 +1,68 @@
+version: "3.9"
+
+# Production / demo: без --reload, без проброса Postgres наружу, debug выключен.
+services:
+  db:
+    image: postgres:16
+    container_name: marlo_db_prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-marlo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-marlo_db}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-marlo} -d ${POSTGRES_DB:-marlo_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - marlo_internal
+
+  backend:
+    build:
+      context: ./marlo-backend
+      dockerfile: Dockerfile
+    container_name: marlo_backend_prod
+    restart: always
+    env_file:
+      - ./marlo-backend/.env.production
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-marlo}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-marlo_db}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - backend_uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - marlo_internal
+
+  frontend:
+    build:
+      context: ./marlo-student-portal
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    container_name: marlo_frontend_prod
+    restart: always
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - backend
+    networks:
+      - marlo_internal
+
+volumes:
+  postgres_prod_data:
+  backend_uploads:
+
+networks:
+  marlo_internal:
+    driver: bridge
